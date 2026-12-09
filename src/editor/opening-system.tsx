@@ -4,8 +4,10 @@ import {
   type AnyNode,
   pauseSceneHistory,
   resumeSceneHistory,
+  sceneRegistry,
   useScene,
 } from '@pascal-app/core'
+import { useFrame } from '@react-three/fiber'
 import { useEffect } from 'react'
 import {
   syncPoolGroundOpenings,
@@ -220,5 +222,20 @@ export function initializePoolOpeningSync() {
 
 export default function PoolOpeningSystem() {
   useEffect(() => initializePoolOpeningSync(), [])
+  // The pool rebuilds from the store as it renders, so a mounted pool is built. Its dirty
+  // marks (raised on mount and by the outline and panel edits) exist for the floor lift,
+  // and `FloorElevationSystem` leaves them to the kind's own system because the pool has
+  // one: without this pass they live forever and scene-ready waits never finish (every
+  // snapshot of a scene with a pool fails). Priority 2 runs after the priority-1 lift;
+  // unmounted pools keep their mark for a later frame.
+  useFrame(() => {
+    const { dirtyNodes, nodes, clearDirty } = useScene.getState()
+    if (dirtyNodes.size === 0) return
+    for (const id of [...dirtyNodes]) {
+      if ((nodes[id]?.type as string | undefined) !== 'pool:pool') continue
+      if (!sceneRegistry.nodes.has(id)) continue
+      clearDirty(id)
+    }
+  }, 2)
   return null
 }
